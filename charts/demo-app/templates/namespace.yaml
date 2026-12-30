@@ -4,3 +4,6 @@ metadata:
   name: {{ .Release.Namespace }}
   labels:
     istio.io/dataplane-mode: ambient
+    {{- if .Values.waypoint.enabled }}
+    istio.io/use-waypoint: {{ .Values.waypoint.name }}
+    {{- end }}

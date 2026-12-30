@@ -1,4 +1,4 @@
-replicaCount: 2
+replicaCount: 4
 
 image:
   repository: argoproj/rollouts-demo
@@ -8,6 +8,18 @@ image:
 service:
   type: ClusterIP
   port: 80
+
+canary:
+  steps:
+    - setWeight: 20
+    - pause: {}
+    - setWeight: 50
+    - pause: {}
+    - setWeight: 100
+
+waypoint:
+  enabled: true
+  name: waypoint
 
 httproute:
   enabled: true

@@ -7,16 +7,27 @@ spec:
   project: default
   source:
     repoURL: https://github.com/elorotron/canary-demoapp.git
-    targetRevision: main
+    targetRevision: feature/canary
     path: charts/demo-app
     helm:
       releaseName: demo-app
   destination:
     server: https://kubernetes.default.svc
     namespace: demo-app
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      jsonPointers:
+        - /spec/selector
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions:
+        - .spec.rules[].backendRefs[].weight
+        - .metadata.labels["rollouts.argoproj.io/gatewayapi-canary"]
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true

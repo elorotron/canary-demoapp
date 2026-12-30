@@ -286,7 +286,7 @@ kubectl -n argo-rollouts get httproute
 
 The demo uses the public image `argoproj/rollouts-demo`. It is a Go app with a web UI: each request paints a rectangle in the color of the image tag that served it (`blue`, `yellow`, `green`, and so on).
 
-The Helm chart in `charts/demo-app` pulls `argoproj/rollouts-demo:blue` by default, exposes a ClusterIP Service on port `80`, and attaches an `HTTPRoute` for `demo.canary.local`. The namespace is labeled `istio.io/dataplane-mode=ambient`.
+The Helm chart in `charts/demo-app` pulls `argoproj/rollouts-demo:blue` by default, runs an Argo Rollouts `Rollout`, and attaches an `HTTPRoute` for `demo.canary.local`. Stable traffic goes to Service `demo-app-stable`; canary traffic goes to `demo-app-canary`. The namespace is labeled `istio.io/dataplane-mode=ambient` and uses a waypoint proxy.
 
 Available tags include `blue`, `green`, `yellow`, `orange`, `red`, and `purple`. Tags prefixed with `bad-` return errors; tags prefixed with `slow-` add latency.
 
@@ -299,17 +299,68 @@ helm upgrade --install demo-app charts/demo-app --namespace demo-app --create-na
 Check the workload and the route:
 
 ```bash
-kubectl -n demo-app get pods,svc,httproute
+kubectl -n demo-app get pods,svc,httproute,rollout,gateway
 kubectl get namespace demo-app --show-labels
 ```
 
-Open `http://demo.canary.local` and click **START**. The grid fills with blue rectangles while every request hits the stable `blue` pods. A later canary release that uses another tag, for example `yellow`, paints that color for the share of traffic that lands on canary pods.
+Open `http://demo.canary.local` and click **START**. The grid fills with blue rectangles while every request hits the stable `blue` pods.
 
 ```bash
 curl -i http://demo.canary.local/color
 ```
 
 The `/color` endpoint returns the color of the pod that handled the request, for example `"blue"`.
+
+### 8. Run a canary release
+
+Istio ambient uses Gateway API `HTTPRoute` for L7 routing. `VirtualService` on waypoints is Alpha, so this demo follows the [Istio example for the Argo Rollouts Gateway API plugin](https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/blob/main/examples/istio/README.md): stable and canary Services, an `HTTPRoute` on the Istio Gateway, and a Rollout that references that route.
+
+The Argo Rollouts chart installs the plugin with the official HTTPS method from the [plugin installation guide](https://rollouts-plugin-trafficrouter-gatewayapi.readthedocs.io/en/stable/installation/). The controller downloads `gatewayapi-plugin-linux-amd64` `v0.18.0` at startup:
+
+```yaml
+argo-rollouts:
+  controller:
+    trafficRouterPlugins:
+      - name: argoproj-labs/gatewayAPI
+        location: https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.18.0/gatewayapi-plugin-linux-amd64
+```
+
+The plugin shifts `HTTPRoute` weights between `demo-app-stable` and `demo-app-canary`.
+
+Canary steps:
+
+1. Send 20% of traffic to the new version, then pause.
+2. Send 50% of traffic to the new version, then pause.
+3. Send 100% of traffic to the new version.
+
+Change the image tag from `blue` to `yellow` in `charts/demo-app/values.yaml`, then sync. Until that change is on the branch Argo CD tracks, upgrade locally:
+
+```bash
+helm upgrade demo-app charts/demo-app --namespace demo-app --set image.tag=yellow --wait
+```
+
+Wait until the Rollout pauses at 20%:
+
+```bash
+kubectl -n demo-app get rollout demo-app
+kubectl -n demo-app get httproute demo-app -o yaml
+```
+
+The route weights should be `80` for stable and `20` for canary. Open `http://demo.canary.local`, click **START**, and the grid shows blue and yellow rectangles together.
+
+Promote to the next step:
+
+```bash
+kubectl argo rollouts promote demo-app -n demo-app
+```
+
+After the last promotion, yellow becomes stable and the grid is yellow only. To abort and return traffic to the previous stable version:
+
+```bash
+kubectl argo rollouts abort demo-app -n demo-app
+```
+
+Install the kubectl plugin if `kubectl argo rollouts` is missing: [Argo Rollouts kubectl plugin](https://argo-rollouts.readthedocs.io/en/stable/installation/#kubectl-plugin-installation).
 
 ## Commands
 
