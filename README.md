@@ -278,6 +278,7 @@ On Windows the hosts file is `C:\Windows\System32\drivers\etc\hosts`.
 
 * Argo CD: `http://argocd.canary.local`
 * Argo Rollouts dashboard: `http://rollouts.canary.local`
+* Demoapp UI: `http://demo.canary.local`
 
 Keep `minikube tunnel` running. Log in to Argo CD as `admin` with the password from the secret above. After pushing the chart values, wait for the `argo-rollouts` Application to sync, then check the route:
 
