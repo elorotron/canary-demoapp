@@ -1,3 +1,16 @@
 argo-rollouts:
   dashboard:
     enabled: true
+    httproute:
+      enabled: true
+      parentRefs:
+        - name: istio-external-gw
+          namespace: istio-gateway
+          sectionName: http
+      hostnames:
+        - rollouts.canary.local
+      rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: /

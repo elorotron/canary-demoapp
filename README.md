@@ -242,20 +242,43 @@ kubectl -n argo-rollouts get pods
 
 The root and child Applications use automated sync, prune, and self-heal. `targetRevision` is `feature/argocd-and-argorollouts`. Add more Applications to `manifests/argocd/apps` and the root Application will sync them.
 
-Add this line to `/etc/hosts`, then open `http://argocd.canary.local`:
+The Rollouts chart values enable an `HTTPRoute` for the dashboard on `rollouts.canary.local`:
+
+```yaml
+argo-rollouts:
+  dashboard:
+    enabled: true
+    httproute:
+      enabled: true
+      parentRefs:
+        - name: istio-external-gw
+          namespace: istio-gateway
+          sectionName: http
+      hostnames:
+        - rollouts.canary.local
+      rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: /
+```
+
+Add these lines to `/etc/hosts`, then open the UIs:
 
 ```text
 127.0.0.1 argocd.canary.local
+127.0.0.1 rollouts.canary.local
 ```
 
 On Windows the hosts file is `C:\Windows\System32\drivers\etc\hosts`.
 
-Keep `minikube tunnel` running. Log in as `admin` with the password from the secret above.
+* Argo CD: `http://argocd.canary.local`
+* Argo Rollouts dashboard: `http://rollouts.canary.local`
 
-Open the Rollouts dashboard:
+Keep `minikube tunnel` running. Log in to Argo CD as `admin` with the password from the secret above. After pushing the chart values, wait for the `argo-rollouts` Application to sync, then check the route:
 
 ```bash
-kubectl -n argo-rollouts port-forward svc/argo-rollouts-dashboard 3100:3100
+kubectl -n argo-rollouts get httproute
 ```
 
 ## Commands
