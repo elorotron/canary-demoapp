@@ -79,6 +79,111 @@ The node should be `Ready`. Confirm the Kubernetes version is `v1.37.x`:
 kubectl version
 ```
 
+### 3. Install Istio ambient 
+https://istio.io/latest/docs/ambient/install/helm/
+
+Helm is required. Confirm it is available:
+
+```bash
+helm version
+```
+
+Install the Gateway API CRDs, then Istio ambient. The CNI chart needs `global.platform=minikube` when the cluster uses the Docker driver.
+
+```bash
+helm repo add istio https://blob.istio.io/istio-release/charts
+helm repo update
+helm install istio-base istio/base --version 1.32.2 -n istio-system --create-namespace --wait
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml
+helm install istiod istio/istiod --version 1.32.2 -n istio-system --set profile=ambient --wait
+helm install istio-cni istio/cni --version 1.32.2 -n istio-system --set profile=ambient --set global.platform=minikube --wait
+helm install ztunnel istio/ztunnel --version 1.32.2 -n istio-system --wait
+```
+
+Check the ambient components and the Istio `GatewayClass`:
+
+```bash
+kubectl get pods -n istio-system
+kubectl get gatewayclass
+helm ls -n istio-system
+```
+
+You should see `istiod`, `istio-cni-node`, and `ztunnel` running, and a `GatewayClass` named `istio`.
+
+### 4. Start minikube tunnel
+
+minikube does not assign a cloud load balancer IP. Start the tunnel **before** creating the Gateway, otherwise the LoadBalancer Service stays `<pending>` and the Gateway stays `PROGRAMMED: False`.
+
+Run this in a separate terminal and leave it open:
+
+```bash
+minikube tunnel --profile canary-demo
+```
+
+On Windows the tunnel usually needs an elevated terminal.
+
+### 5. Create a gateway for all external traffic
+
+Istio creates the ingress Deployment and Service from a Gateway API `Gateway`. One gateway in `istio-gateway` accepts routes from every namespace. The listener hostname is `*.canary.local`, so routes such as `app.canary.local` match.
+
+```bash
+kubectl apply -f manifests/istio-ingress/gateway.yaml
+```
+
+The Gateway listens on HTTP `80`. `allowedRoutes.namespaces.from: All` lets any namespace attach an `HTTPRoute`. `infrastructure.parametersRef` points at the `istio-external-gw-options` ConfigMap.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: istio-external-gw-options
+  namespace: istio-gateway
+data:
+  deployment: |
+    spec:
+      replicas: 1
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 1
+          maxSurge: 0
+  service: |
+    spec:
+      type: LoadBalancer
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: istio-external-gw
+  namespace: istio-gateway
+spec:
+  gatewayClassName: istio
+  infrastructure:
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: istio-external-gw-options
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      hostname: "*.canary.local"
+      allowedRoutes:
+        namespaces:
+          from: All
+```
+
+Reminder: in real production, use `ClusterIP` and put an external ALB in front of the gateway.
+
+Wait until the Gateway is programmed, then check the generated Service:
+
+```bash
+kubectl wait -n istio-gateway --for=condition=programmed gateways.gateway.networking.k8s.io/istio-external-gw --timeout=180s
+kubectl -n istio-gateway get gateway,svc,pods
+```
+
+The Service name is `istio-external-gw-istio`.
+
 ## Commands
 
 ```bash
