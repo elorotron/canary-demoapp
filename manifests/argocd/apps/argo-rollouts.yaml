@@ -7,7 +7,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/elorotron/canary-demoapp.git
-    targetRevision: feature/canary
+    targetRevision: main
     path: charts/argo-rollouts
   destination:
     server: https://kubernetes.default.svc
