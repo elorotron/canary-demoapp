@@ -1,0 +1,19 @@
+# Gateway listens on HTTP/80, so Argo CD must serve the UI without TLS.
+configs:
+  params:
+    server.insecure: true
+
+server:
+  httproute:
+    enabled: true
+    parentRefs:
+      - name: istio-external-gw
+        namespace: istio-gateway
+        sectionName: http
+    hostnames:
+      - argocd.canary.local
+    rules:
+      - matches:
+          - path:
+              type: PathPrefix
+              value: /

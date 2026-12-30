@@ -184,6 +184,103 @@ kubectl -n istio-gateway get gateway,svc,pods
 
 The Service name is `istio-external-gw-istio`.
 
+### 6. Install Argo CD and sync Argo Rollouts
+
+Argo CD is installed with Helm. After that, Argo CD syncs this repository and installs Argo Rollouts from the pinned chart.
+
+Pinned chart versions:
+
+| Chart | Chart version | App version |
+| --- | --- | --- |
+| `argo/argo-cd` | `10.20.15` | `v3.6.7` |
+| `argo/argo-rollouts` | `2.44.2` | `v1.11.0` |
+
+```bash
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update
+helm upgrade --install argocd argo/argo-cd --version 10.20.15 -n argocd --create-namespace --values manifests/argocd/values.yaml --wait
+```
+
+The values file enables an `HTTPRoute` for the Argo CD UI on `argocd.canary.local`. The Gateway is HTTP on port `80`, so `server.insecure=true` makes Argo CD serve the UI without TLS.
+
+```yaml
+configs:
+  params:
+    server.insecure: true
+
+server:
+  httproute:
+    enabled: true
+    parentRefs:
+      - name: istio-external-gw
+        namespace: istio-gateway
+        sectionName: http
+    hostnames:
+      - argocd.canary.local
+    rules:
+      - matches:
+          - path:
+              type: PathPrefix
+              value: /
+```
+
+Wait until Argo CD is ready, then check the route:
+
+```bash
+kubectl -n argocd get pods
+kubectl -n argocd get httproute
+kubectl -n argocd get secret argocd-initial-admin-secret -o go-template="{{.data.password | base64decode}}"
+```
+
+Deploy the root Application. The root Application syncs every Application in `manifests/argocd/apps`. The child `argo-rollouts` Application reads `charts/argo-rollouts` and installs chart `argo-rollouts` `2.44.2`:
+
+```bash
+kubectl apply -f manifests/argocd/root.yaml
+kubectl -n argocd get applications
+kubectl -n argo-rollouts get pods
+```
+
+The root and child Applications use automated sync, prune, and self-heal. `targetRevision` is `feature/argocd-and-argorollouts`. Add more Applications to `manifests/argocd/apps` and the root Application will sync them.
+
+The Rollouts chart values enable an `HTTPRoute` for the dashboard on `rollouts.canary.local`:
+
+```yaml
+argo-rollouts:
+  dashboard:
+    enabled: true
+    httproute:
+      enabled: true
+      parentRefs:
+        - name: istio-external-gw
+          namespace: istio-gateway
+          sectionName: http
+      hostnames:
+        - rollouts.canary.local
+      rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: /
+```
+
+Add these lines to `/etc/hosts`, then open the UIs:
+
+```text
+127.0.0.1 argocd.canary.local
+127.0.0.1 rollouts.canary.local
+```
+
+On Windows the hosts file is `C:\Windows\System32\drivers\etc\hosts`.
+
+* Argo CD: `http://argocd.canary.local`
+* Argo Rollouts dashboard: `http://rollouts.canary.local`
+
+Keep `minikube tunnel` running. Log in to Argo CD as `admin` with the password from the secret above. After pushing the chart values, wait for the `argo-rollouts` Application to sync, then check the route:
+
+```bash
+kubectl -n argo-rollouts get httproute
+```
+
 ## Commands
 
 ```bash
