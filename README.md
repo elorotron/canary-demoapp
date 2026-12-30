@@ -290,11 +290,7 @@ The Helm chart in `charts/demo-app` pulls `argoproj/rollouts-demo:blue` by defau
 
 Available tags include `blue`, `green`, `yellow`, `orange`, `red`, and `purple`. Tags prefixed with `bad-` return errors; tags prefixed with `slow-` add latency.
 
-Keep `minikube tunnel` running. After the chart is on the branch Argo CD tracks, the root Application syncs `manifests/argocd/apps/demo-app.yaml`. Until then, install the chart locally:
-
-```bash
-helm upgrade --install demo-app charts/demo-app --namespace demo-app --create-namespace --wait
-```
+Keep `minikube tunnel` running. After the chart is on the branch Argo CD tracks, the root Application syncs `manifests/argocd/apps/demo-app.yaml`.
 
 Check the workload and the route:
 
@@ -333,11 +329,7 @@ Canary steps:
 2. Send 50% of traffic to the new version, then pause.
 3. Send 100% of traffic to the new version.
 
-Change the image tag from `blue` to `yellow` in `charts/demo-app/values.yaml`, then sync. Until that change is on the branch Argo CD tracks, upgrade locally:
-
-```bash
-helm upgrade demo-app charts/demo-app --namespace demo-app --set image.tag=yellow --wait
-```
+Change the image tag from `blue` to `yellow` in `charts/demo-app/values.yaml`, then sync.
 
 Wait until the Rollout pauses at 20%:
 
