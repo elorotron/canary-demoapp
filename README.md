@@ -1,6 +1,8 @@
 # canary-demoapp
+### About
+This is demo repo to understand how canary deployment work with istio in ambient mode, with argocd (gitops) and argocd-rollouts.
 
-### Components
+## Components
 * k8s
 * istio (ambient)
 * helm
