@@ -1,0 +1,24 @@
+replicaCount: 2
+
+image:
+  repository: argoproj/rollouts-demo
+  tag: blue
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+
+httproute:
+  enabled: true
+  hostnames:
+    - demo.canary.local
+  parentRefs:
+    - name: istio-external-gw
+      namespace: istio-gateway
+      sectionName: http
+
+resources:
+  requests:
+    cpu: 5m
+    memory: 32Mi
