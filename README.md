@@ -127,7 +127,6 @@ On Windows the tunnel usually needs an elevated terminal.
 Istio creates the ingress Deployment and Service from a Gateway API `Gateway`. One gateway in `istio-gateway` accepts routes from every namespace. The listener hostname is `*.canary.local`, so routes such as `app.canary.local` match.
 
 ```bash
-kubectl create namespace istio-gateway
 kubectl apply -f manifests/istio-ingress/gateway.yaml
 ```
 
