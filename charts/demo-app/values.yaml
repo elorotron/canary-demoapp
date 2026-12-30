@@ -26,7 +26,9 @@ httproute:
   hostnames:
     - demo.canary.local
   parentRefs:
-    - name: istio-external-gw
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: istio-external-gw
       namespace: istio-gateway
       sectionName: http
 

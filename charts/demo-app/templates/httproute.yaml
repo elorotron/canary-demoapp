@@ -17,10 +17,14 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: {{ include "demo-app.fullname" . }}-stable
+        - group: ""
+          kind: Service
+          name: {{ include "demo-app.fullname" . }}-stable
           port: {{ .Values.service.port }}
           weight: 100
-        - name: {{ include "demo-app.fullname" . }}-canary
+        - group: ""
+          kind: Service
+          name: {{ include "demo-app.fullname" . }}-canary
           port: {{ .Values.service.port }}
           weight: 0
 {{- end }}
