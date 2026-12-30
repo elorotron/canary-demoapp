@@ -306,7 +306,7 @@ kubectl get namespace demo-app --show-labels
 Open `http://demo.canary.local` and click **START**. The grid fills with blue rectangles while every request hits the stable `blue` pods. A later canary release that uses another tag, for example `yellow`, paints that color for the share of traffic that lands on canary pods.
 
 ```bash
-curl -s -H "Host: demo.canary.local" http://127.0.0.1/color
+curl -i http://demo.canary.local/color
 ```
 
 The `/color` endpoint returns the color of the pod that handled the request, for example `"blue"`.
