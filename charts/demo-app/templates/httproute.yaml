@@ -42,7 +42,11 @@ spec:
       name: {{ include "demo-app.fullname" . }}
       port: {{ .Values.service.port }}
   rules:
-    - backendRefs:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
         - group: ""
           kind: Service
           name: {{ include "demo-app.fullname" . }}-stable
