@@ -62,7 +62,7 @@ Why these flags:
 | `--cpus=6 --memory=16384` | Room for Kubernetes, Istio ambient, a waypoint, Argo CD, Argo Rollouts, and the demo app. Istio’s minikube guide uses 16 GB. |
 | `--disk-size=40g` | Images for Istio, Argo CD, and the app. |
 
-Leave the minikube Istio addon disabled. Install Istio ambient yourself after the cluster is up. With the Docker driver, Istio CNI needs `global.platform=minikube`.
+Leave the minikube Istio addon disabled. Install Istio ambient yourself after the cluster is up. This cluster uses the containerd runtime, so pod network namespaces stay in `/var/run/netns`.
 
 ### 2. Verify the cluster
 
@@ -88,7 +88,7 @@ Helm is required. Confirm it is available:
 helm version
 ```
 
-Install the Gateway API CRDs, then Istio ambient. The CNI chart needs `global.platform=minikube` when the cluster uses the Docker driver.
+Install the Gateway API CRDs, then Istio ambient. With `--container-runtime=containerd`, keep the default CNI netns path `/var/run/netns`. `global.platform=minikube` points Istio CNI at `/var/run/docker/netns`, which is empty on this runtime and leaves ambient pods stuck in `ContainerCreating`.
 
 ```bash
 helm repo add istio https://blob.istio.io/istio-release/charts
@@ -96,7 +96,7 @@ helm repo update
 helm install istio-base istio/base --version 1.32.2 -n istio-system --create-namespace --wait
 kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml
 helm install istiod istio/istiod --version 1.32.2 -n istio-system --set profile=ambient --wait
-helm install istio-cni istio/cni --version 1.32.2 -n istio-system --set profile=ambient --set global.platform=minikube --wait
+helm install istio-cni istio/cni --version 1.32.2 -n istio-system --set profile=ambient --wait
 helm install ztunnel istio/ztunnel --version 1.32.2 -n istio-system --wait
 ```
 
@@ -268,6 +268,7 @@ Add these lines to `/etc/hosts`, then open the UIs:
 ```text
 127.0.0.1 argocd.canary.local
 127.0.0.1 rollouts.canary.local
+127.0.0.1 demo.canary.local
 ```
 
 On Windows the hosts file is `C:\Windows\System32\drivers\etc\hosts`.
@@ -280,6 +281,35 @@ Keep `minikube tunnel` running. Log in to Argo CD as `admin` with the password f
 ```bash
 kubectl -n argo-rollouts get httproute
 ```
+
+### 7. Deploy the demo app
+
+The demo uses the public image `argoproj/rollouts-demo`. It is a Go app with a web UI: each request paints a rectangle in the color of the image tag that served it (`blue`, `yellow`, `green`, and so on).
+
+The Helm chart in `charts/demo-app` pulls `argoproj/rollouts-demo:blue` by default, exposes a ClusterIP Service on port `80`, and attaches an `HTTPRoute` for `demo.canary.local`. The namespace is labeled `istio.io/dataplane-mode=ambient`.
+
+Available tags include `blue`, `green`, `yellow`, `orange`, `red`, and `purple`. Tags prefixed with `bad-` return errors; tags prefixed with `slow-` add latency.
+
+Keep `minikube tunnel` running. After the chart is on the branch Argo CD tracks, the root Application syncs `manifests/argocd/apps/demo-app.yaml`. Until then, install the chart locally:
+
+```bash
+helm upgrade --install demo-app charts/demo-app --namespace demo-app --create-namespace --wait
+```
+
+Check the workload and the route:
+
+```bash
+kubectl -n demo-app get pods,svc,httproute
+kubectl get namespace demo-app --show-labels
+```
+
+Open `http://demo.canary.local` and click **START**. The grid fills with blue rectangles while every request hits the stable `blue` pods. A later canary release that uses another tag, for example `yellow`, paints that color for the share of traffic that lands on canary pods.
+
+```bash
+curl -s -H "Host: demo.canary.local" http://127.0.0.1/color
+```
+
+The `/color` endpoint returns the color of the pod that handled the request, for example `"blue"`.
 
 ## Commands
 
