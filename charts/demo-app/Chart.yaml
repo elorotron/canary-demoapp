@@ -1,6 +1,6 @@
 apiVersion: v2
 name: demo-app
-description: Helm chart for the Argo Rollouts demo app (public image, no local build)
+description: Helm chart for the Argo Rollouts demo app with Gateway API canary traffic shifting
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "blue"

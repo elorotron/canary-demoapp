@@ -14,9 +14,20 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: demo-app
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      jsonPointers:
+        - /spec/selector
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions:
+        - .spec.rules[].backendRefs[].weight
+        - .metadata.labels["rollouts.argoproj.io/gatewayapi-canary"]
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true

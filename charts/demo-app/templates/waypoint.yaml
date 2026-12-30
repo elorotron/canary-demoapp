@@ -1,0 +1,16 @@
+{{- if .Values.waypoint.enabled }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Values.waypoint.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    istio.io/waypoint-for: service
+    {{- include "demo-app.labels" . | nindent 4 }}
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+{{- end }}

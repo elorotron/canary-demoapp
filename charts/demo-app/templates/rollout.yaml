@@ -1,14 +1,29 @@
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
 metadata:
   name: {{ include "demo-app.fullname" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "demo-app.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       {{- include "demo-app.selectorLabels" . | nindent 6 }}
+  strategy:
+    canary:
+      stableService: {{ include "demo-app.fullname" . }}-stable
+      canaryService: {{ include "demo-app.fullname" . }}-canary
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoutes:
+              - name: {{ include "demo-app.fullname" . }}
+              - name: {{ include "demo-app.fullname" . }}-mesh
+            namespace: {{ .Release.Namespace }}
+      steps:
+        {{- toYaml .Values.canary.steps | nindent 8 }}
   template:
     metadata:
       labels:

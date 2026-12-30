@@ -1,4 +1,4 @@
-replicaCount: 2
+replicaCount: 4
 
 image:
   repository: argoproj/rollouts-demo
@@ -9,12 +9,26 @@ service:
   type: ClusterIP
   port: 80
 
+canary:
+  steps:
+    - setWeight: 20
+    - pause: {}
+    - setWeight: 50
+    - pause: {}
+    - setWeight: 100
+
+waypoint:
+  enabled: true
+  name: demo-app-waypoint
+
 httproute:
   enabled: true
   hostnames:
     - demo.canary.local
   parentRefs:
-    - name: istio-external-gw
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: istio-external-gw
       namespace: istio-gateway
       sectionName: http
 
