@@ -1,6 +1,25 @@
 apiVersion: v1
 kind: Service
 metadata:
+  name: {{ include "demo-app.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "demo-app.labels" . | nindent 4 }}
+    {{- if .Values.waypoint.enabled }}
+    istio.io/use-waypoint: {{ .Values.waypoint.name }}
+    {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "demo-app.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: {{ include "demo-app.fullname" . }}-stable
   namespace: {{ .Release.Namespace }}
   labels:

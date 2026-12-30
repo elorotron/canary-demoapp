@@ -18,7 +18,9 @@ spec:
       trafficRouting:
         plugins:
           argoproj-labs/gatewayAPI:
-            httpRoute: {{ include "demo-app.fullname" . }}
+            httpRoutes:
+              - name: {{ include "demo-app.fullname" . }}
+              - name: {{ include "demo-app.fullname" . }}-mesh
             namespace: {{ .Release.Namespace }}
       steps:
         {{- toYaml .Values.canary.steps | nindent 8 }}

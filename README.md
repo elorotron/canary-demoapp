@@ -20,8 +20,9 @@ A single-cluster canary test with Istio ambient, Argo CD, and Argo Rollouts is r
 What this local cluster can cover:
 
 * Ambient enrollment (`ztunnel` + Istio CNI)
-* L7 canary traffic split through a waypoint proxy
-* Argo Rollouts shifting weights on a Gateway API `HTTPRoute` between stable and canary Services
+* Browser canary split on the ingress Gateway `HTTPRoute`
+* Mesh canary split through Service `demo-app`, waypoint `demo-app-waypoint`, and `HTTPRoute` `demo-app-mesh`
+* Argo Rollouts shifting weights on both Gateway API `HTTPRoute` resources between stable and canary Services
 * GitOps deploy of that stack with Argo CD and Helm
 
 What this local cluster cannot cover:
@@ -30,7 +31,7 @@ What this local cluster cannot cover:
 * A cloud load balancer with a real external IP (use `minikube tunnel` or `kubectl port-forward`)
 * Production node failure, autoscaling, or multi-AZ behavior
 
-Weighted canary in ambient mode needs a waypoint and Gateway API routing. `ztunnel` is L4 only, so replica-only Rollouts steps can move pods while request traffic stays unsplit. Use an `HTTPRoute` with separate stable and canary Services, plus the [Argo Rollouts Gateway API plugin](https://rollouts-plugin-trafficrouter-gatewayapi.readthedocs.io/en/stable/). Istio treats `VirtualService` on waypoints as Alpha.
+Weighted canary needs Gateway API routing. `ztunnel` is L4 only, so replica-only Rollouts steps can move pods while request traffic stays unsplit. Browser traffic is split by the ingress Gateway `HTTPRoute`. In-cluster traffic is split by the mesh `HTTPRoute` on Service `demo-app` after the waypoint. Both routes use separate stable and canary Services, plus the [Argo Rollouts Gateway API plugin](https://rollouts-plugin-trafficrouter-gatewayapi.readthedocs.io/en/stable/). Istio treats `VirtualService` on waypoints as Alpha.
 
 Pin Kubernetes to a version Istio supports. Current minikube builds can default to Kubernetes `v1.38.0`. Istio 1.32 supports Kubernetes `1.33`–`1.37`.
 
@@ -286,7 +287,7 @@ kubectl -n argo-rollouts get httproute
 
 The demo uses the public image `argoproj/rollouts-demo`. It is a Go app with a web UI: each request paints a rectangle in the color of the image tag that served it (`blue`, `yellow`, `green`, and so on).
 
-The Helm chart in `charts/demo-app` pulls `argoproj/rollouts-demo:blue` by default, runs an Argo Rollouts `Rollout`, and attaches an `HTTPRoute` for `demo.canary.local`. Stable traffic goes to Service `demo-app-stable`; canary traffic goes to `demo-app-canary`. The namespace is labeled `istio.io/dataplane-mode=ambient` and uses a waypoint proxy.
+The Helm chart in `charts/demo-app` pulls `argoproj/rollouts-demo:blue` by default and runs an Argo Rollouts `Rollout`. Browser traffic uses `HTTPRoute` `demo-app` on `demo.canary.local`. Other services in the cluster call Service `demo-app`, which uses waypoint `demo-app-waypoint` and `HTTPRoute` `demo-app-mesh`. Both routes send stable traffic to `demo-app-stable` and canary traffic to `demo-app-canary`. The namespace is labeled `istio.io/dataplane-mode=ambient`.
 
 Available tags include `blue`, `green`, `yellow`, `orange`, `red`, and `purple`. Tags prefixed with `bad-` return errors; tags prefixed with `slow-` add latency.
 
@@ -299,6 +300,8 @@ kubectl -n demo-app get pods,svc,httproute,rollout,gateway
 kubectl get namespace demo-app --show-labels
 ```
 
+In-cluster clients call `http://demo-app.demo-app.svc.cluster.local`. That Service is enrolled to waypoint `demo-app-waypoint`, and `HTTPRoute` `demo-app-mesh` splits traffic with the same stable/canary weights as the browser route.
+
 Open `http://demo.canary.local` and click **START**. The grid fills with blue rectangles while every request hits the stable `blue` pods.
 
 ```bash
@@ -306,6 +309,54 @@ curl -i http://demo.canary.local/color
 ```
 
 The `/color` endpoint returns the color of the pod that handled the request, for example `"blue"`.
+
+Browser traffic:
+
+```mermaid
+flowchart TD
+    browser["Browser<br/>demo.canary.local"]
+    hosts["hosts / DNS<br/>127.0.0.1"]
+    tunnel["minikube tunnel :80"]
+    ingress["Ingress Gateway<br/>istio-external-gw"]
+    route["HTTPRoute demo-app<br/>parent = Gateway<br/>hostname demo.canary.local"]
+    stable["Service demo-app-stable"]
+    canary["Service demo-app-canary"]
+    ztunnel["ztunnel"]
+    pod["demo-app pod"]
+
+    browser --> hosts --> tunnel --> ingress --> route
+    route -->|"stable weight"| stable
+    route -->|"canary weight"| canary
+    stable --> ztunnel --> pod
+    canary --> ztunnel --> pod
+```
+
+Mesh traffic:
+
+```mermaid
+flowchart TD
+    caller["Other service in the cluster<br/>http://demo-app"]
+    front["Service demo-app<br/>istio.io/use-waypoint=demo-app-waypoint"]
+    zt1["ztunnel"]
+    waypoint["Waypoint demo-app-waypoint"]
+    meshroute["HTTPRoute demo-app-mesh<br/>parent = Service demo-app"]
+    stable["Service demo-app-stable"]
+    canary["Service demo-app-canary"]
+    zt2["ztunnel"]
+    pod["demo-app pod"]
+
+    caller --> front --> zt1 --> waypoint --> meshroute
+    meshroute -->|"stable weight"| stable
+    meshroute -->|"canary weight"| canary
+    stable --> zt2 --> pod
+    canary --> zt2 --> pod
+```
+
+The calling pod must run in an ambient namespace so `ztunnel` can redirect `demo-app` traffic to the waypoint. A test client:
+
+```bash
+kubectl -n demo-app run curl --rm -it --image=curlimages/curl --restart=Never -- curl -s http://demo-app/color
+```
 
 ### 8. Run a canary release
 
@@ -321,7 +372,7 @@ argo-rollouts:
         location: https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.18.0/gatewayapi-plugin-linux-amd64
 ```
 
-The plugin shifts `HTTPRoute` weights between `demo-app-stable` and `demo-app-canary`.
+The plugin shifts weights on both `HTTPRoute` resources, `demo-app` and `demo-app-mesh`, between `demo-app-stable` and `demo-app-canary`.
 
 Canary steps:
 
@@ -335,7 +386,7 @@ Wait until the Rollout pauses at 20%:
 
 ```bash
 kubectl -n demo-app get rollout demo-app
-kubectl -n demo-app get httproute demo-app -o yaml
+kubectl -n demo-app get httproute demo-app demo-app-mesh -o yaml
 ```
 
 The route weights should be `80` for stable and `20` for canary. Open `http://demo.canary.local`, click **START**, and the grid shows blue and yellow rectangles together.
@@ -388,3 +439,51 @@ wsl --shutdown
 ```
 
 Restart Docker Desktop, then start the cluster again.
+
+## Q&A
+
+### What happens if I change `blue` to `yellow` and then abort the canary? Will Argo CD keep syncing `yellow`?
+
+Abort returns traffic to the previous stable version. It does not change Git.
+
+1. Git and `Rollout.spec` have `argoproj/rollouts-demo:yellow`.
+2. Argo CD syncs that spec, and Argo Rollouts starts the canary.
+3. `kubectl argo rollouts abort demo-app -n demo-app` sends traffic back to `blue` and scales the `yellow` canary down.
+
+After abort:
+
+* the cluster is serving `blue` again;
+* Git and `Rollout.spec` still say `yellow`;
+* the Application stays **Synced**, because the live manifest matches Git;
+* health becomes **Degraded**, because the desired `yellow` revision never became stable.
+
+Argo Rollouts does not write back to Git. Self-heal does not clear the abort and does not start the `yellow` canary again while the spec stays `yellow`.
+
+To make the Application Healthy again, set the image tag back to `blue` in Git and let Argo CD sync. Rollouts treats that as a rollback to the previous stable template and skips the canary steps.
+
+To retry the same `yellow` revision after a fix:
+
+```bash
+kubectl argo rollouts retry rollout demo-app -n demo-app
+```
+
+### Why are there two HTTPRoutes?
+
+Browser traffic and in-cluster traffic attach to different parents.
+
+* Browser route `demo-app` uses `parentRefs.kind: Gateway` and hostname `demo.canary.local`.
+* Mesh route `demo-app-mesh` uses `parentRefs.kind: Service` and `name: demo-app`. A mesh route does not need a hostname.
+
+The ingress Gateway applies the Gateway route. The waypoint applies the Service route. Both routes send traffic to `demo-app-stable` and `demo-app-canary`, and Rollouts updates both weight sets together.
+
+### Why is Service `demo-app` needed?
+
+In-cluster clients should not choose stable or canary themselves. They call one name, `http://demo-app`. That Service is labeled `istio.io/use-waypoint: demo-app-waypoint`, so `ztunnel` sends the request to the waypoint. The waypoint then applies `HTTPRoute` `demo-app-mesh` and forwards the request to `demo-app-stable` or `demo-app-canary`.
+
+A direct call to `demo-app-stable` or `demo-app-canary` skips the canary split.
+
+### Does browser traffic go through the waypoint?
+
+No. By default `istio.io/use-waypoint` affects only mesh traffic. Browser requests stop at the ingress Gateway, which already does L7 routing and applies `HTTPRoute` `demo-app`.
+
+To send browser traffic through the waypoint as well, the Service or namespace would also need `istio.io/ingress-use-waypoint: "true"`, and the Gateway route would forward everything to Service `demo-app`. This demo keeps the two paths separate.

@@ -19,7 +19,7 @@ canary:
 
 waypoint:
   enabled: true
-  name: waypoint
+  name: demo-app-waypoint
 
 httproute:
   enabled: true
